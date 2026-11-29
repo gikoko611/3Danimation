@@ -1,0 +1,94 @@
+name: Render Myanmar 3D Comedy (3 min, 9:16)
+on:
+  push:
+    branches: [myanmar-3d-funny-3min]
+  workflow_dispatch:
+    inputs:
+      smoke_frames:
+        description: 'Render only N frames for a quick test (0 = full 3-minute film)'
+        default: '0'
+      voice:
+        description: 'Burmese edge-tts voice'
+        type: choice
+        default: 'my-MM-ThihaNeural'
+        options: ['my-MM-ThihaNeural', 'my-MM-NilarNeural']
+
+concurrency:
+  group: mm-comedy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      FILM: mm-timeline.json
+      TIMELINE: public/mm-timeline.json
+      AUDIO_DIR: out/audio-mm
+      OUT_NAME: silent-mm.mp4
+      ONLY_FRAMES: ${{ inputs.smoke_frames || '0' }}
+      VOICE: ${{ inputs.voice || 'my-MM-ThihaNeural' }}
+      QUALITY: '84'
+      FILM_FILE: Mohinga_Heist_MM_1080x1920
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install ffmpeg, espeak-ng (Burmese fallback) and edge-tts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng espeak-ng-data python3 python3-pip zip fonts-noto-core fonts-noto-ui-core
+          python3 -m pip install --break-system-packages edge-tts
+          edge-tts --list-voices | grep -i 'my-MM' || echo '::warning::Burmese edge-tts voices not listed; espeak-ng fallback will be used'
+
+      - name: Install Node dependencies + headless Chrome
+        run: |
+          npm install
+          npx puppeteer browsers install chrome
+
+      - name: Burmese voiceover + comedy score
+        run: bash tools/audio-mm.sh
+
+      - name: Render 1080x1920 three.js frames to MP4
+        run: node tools/render.mjs
+
+      - name: Mux audio, write Burmese SRT, package
+        run: |
+          ffmpeg -hide_banner -loglevel error -y -i out/silent-mm.mp4 -i out/audio-mm/mix.m4a \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -shortest -movflags +faststart "${FILM_FILE}.mp4"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const t=JSON.parse(fs.readFileSync('public/mm-timeline.json','utf8'));
+          const st=s=>{const ms=Math.round(s*1000),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),sec=Math.floor(ms%60000/1000),z=ms%1000;return [h,m,sec].map(v=>String(v).padStart(2,'0')).join(':')+','+String(z).padStart(3,'0')};
+          const rows=t.scenes.map((s,i)=>(i+1)+'\n'+st(i*t.sceneSeconds+.35)+' --> '+st((i+1)*t.sceneSeconds-.5)+'\n'+s.mm).join('\n\n');
+          fs.writeFileSync(process.env.FILM_FILE+'_MM.srt',rows+'\n','utf8');
+          NODE
+          ffprobe -v error -show_entries format=duration,size:stream=width,height,codec_name -of default=nw=1 "${FILM_FILE}.mp4"
+          mkdir -p package/project-source
+          cp "${FILM_FILE}.mp4" "${FILM_FILE}_MM.srt" package/
+          cp -r public tools package.json package/project-source/
+          cat > package/README.txt <<'EOF'
+          မုန့်ဟင်းခါး ခိုးသူ (THE MOHINGA HEIST) — 3-minute Myanmar 3D comedy
+          Video: 1080x1920 (9:16), 24 fps, Burmese narration, Burmese burned-in subtitles + separate SRT.
+          Watermark: Powered by G.အိုင်ကိုကို
+          Project source (three.js scenes, timeline, render tools) is in project-source/.
+          EOF
+          cd package && zip -qr "../${FILM_FILE}_PACKAGE.zip" .
+
+      - name: Upload MP4 only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mohinga-Heist-MP4-1080x1920
+          path: |
+            ${{ env.FILM_FILE }}.mp4
+            ${{ env.FILM_FILE }}_MM.srt
+          retention-days: 30
+
+      - name: Upload full package (video + source)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mohinga-Heist-Full-Package
+          path: ${{ env.FILM_FILE }}_PACKAGE.zip
+          retention-days: 14
