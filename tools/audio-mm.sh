@@ -69,12 +69,14 @@ ffmpeg -hide_banner -loglevel error -y "${ARGS[@]}" -filter_complex \
   -map "[narr]" -t "$DURATION" -ar 48000 -ac 1 "$OUT/narration.wav"
 echo "[audio] narration.wav built"
 
-# playful comedy score: bouncy bass pulse + marimba-like plucks + light shaker
+# playful comedy score: bouncy bass pulse (120 bpm) + marimba-like plucks + light shaker
+# NOTE: commas inside lavfi expressions must be escaped as \, or ffmpeg exits with code 8.
+BASS="aevalsrc=0.25*sin(2*PI*73.42*t)*exp(-6*mod(t\\,0.5))+0.15*sin(2*PI*110*t)*exp(-7*mod(t+0.25\\,0.5)):s=48000:d=${DURATION}"
+PLUCK="aevalsrc=0.12*sin(2*PI*523.25*t)*exp(-9*mod(t\\,0.5))+0.09*sin(2*PI*659.25*t)*exp(-10*mod(t+0.125\\,0.25))+0.07*sin(2*PI*783.99*t)*exp(-9*mod(t+0.375\\,0.5)):s=48000:d=${DURATION}"
+SHAKER="anoisesrc=color=white:amplitude=0.04:r=48000:d=${DURATION}"
 ffmpeg -hide_banner -loglevel error -y \
-  -f lavfi -i "aevalsrc=0.22*sin(2*PI*73.42*t)*(gt(mod(t,0.5),0.0)*exp(-6*mod(t,0.5)))+0.16*sin(2*PI*110*t)*(exp(-7*mod(t+0.25,0.5))):s=48000:d=${DURATION}" \
-  -f lavfi -i "aevalsrc=0.12*sin(2*PI*(440*pow(2,floor(mod(t*2,8))/12*2))*t)*exp(-9*mod(t,0.5))+0.08*sin(2*PI*659.25*t)*exp(-10*mod(t+0.125,0.25)):s=48000:d=${DURATION}" \
-  -f lavfi -i "anoisesrc=color=white:amplitude=0.05:s=48000:d=${DURATION}" \
-  -filter_complex "[0:a]lowpass=f=600[a0];[1:a]lowpass=f=4200,aecho=0.7:0.6:180:0.3[a1];[2:a]highpass=f=6000,volume=0.6*(exp(-18*mod(t,0.25)))[a2];[a0][a1][a2]amix=inputs=3:normalize=0,volume=0.5[score]" \
+  -f lavfi -i "$BASS" -f lavfi -i "$PLUCK" -f lavfi -i "$SHAKER" \
+  -filter_complex "[0:a]lowpass=f=500[a0];[1:a]lowpass=f=4500,aecho=0.6:0.5:160:0.25[a1];[2:a]highpass=f=6500,tremolo=f=4:d=0.9,volume=0.5[a2];[a0][a1][a2]amix=inputs=3:normalize=0,volume=0.6[score]" \
   -map "[score]" -t "$DURATION" -ar 48000 -ac 1 "$OUT/score.wav"
 echo "[audio] score.wav built"
 
