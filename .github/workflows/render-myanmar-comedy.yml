@@ -2,6 +2,10 @@ name: Render Myanmar 3D Comedy (3 min, 9:16)
 on:
   push:
     branches: [myanmar-3d-funny-3min]
+    paths-ignore:
+      - '.github/workflows/publish-release.yml'
+      - 'release/**'
+      - '**.md'
   workflow_dispatch:
     inputs:
       smoke_frames:
@@ -16,6 +20,9 @@ on:
 concurrency:
   group: mm-comedy-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   render:
@@ -92,3 +99,22 @@ jobs:
           name: Mohinga-Heist-Full-Package
           path: ${{ env.FILM_FILE }}_PACKAGE.zip
           retention-days: 14
+
+      - name: Publish MP4 to public GitHub Release (permanent link)
+        if: env.ONLY_FRAMES == '0'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mohinga-heist-v1
+          name: 'မုန့်ဟင်းခါး ခိုးသူ (The Mohinga Heist) - 3 min 9:16 Myanmar 3D comedy'
+          body: |
+            **Direct MP4 download:**
+            https://github.com/${{ github.repository }}/releases/download/mohinga-heist-v1/Mohinga_Heist_MM_1080x1920.mp4
+
+            1080x1920 (9:16), 24 fps, 3 minutes, Burmese narration, Burmese burned-in subtitles.
+            Separate Burmese SRT included. Watermark: Powered by G.အိုင်ကိုကို
+
+            Rendered by run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          files: |
+            ${{ env.FILM_FILE }}.mp4
+            ${{ env.FILM_FILE }}_MM.srt
+          make_latest: true

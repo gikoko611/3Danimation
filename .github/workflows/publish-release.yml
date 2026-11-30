@@ -1,0 +1,63 @@
+name: Publish Mohinga Heist MP4 to GitHub Release
+
+# Takes the MP4 + SRT already rendered by a finished render run and attaches them
+# to a public Release, so there is a permanent, login-free download link:
+# https://github.com/gikoko611/3Danimation/releases/download/mohinga-heist-v1/Mohinga_Heist_MM_1080x1920.mp4
+
+on:
+  push:
+    branches: [myanmar-3d-funny-3min]
+    paths:
+      - 'release/trigger.txt'
+      - '.github/workflows/publish-release.yml'
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Render run id to take the MP4 from'
+        default: '46309271430'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id || '46309271430' }}
+      TAG: mohinga-heist-v1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download rendered MP4 + SRT from the finished render run
+        run: |
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n Mohinga-Heist-MP4-1080x1920 -D dist
+          ls -la dist
+          ffprobe -v error -show_entries format=duration,size:stream=width,height -of default=nw=1 dist/*.mp4 || true
+
+      - name: Create / update public release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: 'မုန့်ဟင်းခါး ခိုးသူ (The Mohinga Heist) - 3 min 9:16 Myanmar 3D comedy'
+          body: |
+            **Direct MP4 download:**
+            https://github.com/${{ github.repository }}/releases/download/${{ env.TAG }}/Mohinga_Heist_MM_1080x1920.mp4
+
+            1080x1920 (9:16), 24 fps, 3 minutes, Burmese narration, Burmese burned-in subtitles.
+            Separate Burmese SRT included. Watermark: Powered by G.အိုင်ကိုကို
+
+            Source render run: https://github.com/${{ github.repository }}/actions/runs/${{ env.RUN_ID }}
+          files: |
+            dist/*.mp4
+            dist/*.srt
+          fail_on_unmatched_files: true
+          make_latest: true
+
+      - name: Print download links
+        run: |
+          echo "Release page : https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          echo "MP4 direct   : https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Mohinga_Heist_MM_1080x1920.mp4"
+          echo "SRT direct   : https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Mohinga_Heist_MM_1080x1920_MM.srt"
