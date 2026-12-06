@@ -1,0 +1,68 @@
+name: Render historical map animation
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: 'Seconds of video to render'
+        default: '8'
+
+concurrency:
+  group: map-anim-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          ffmpeg -version | head -1
+
+      - name: Install python deps (x86_64 wheels exist here)
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet numpy pillow opencv-python-headless scipy
+          python3 -c "import cv2, scipy, numpy, PIL; print('cv2', cv2.__version__, '| scipy', scipy.__version__, '| numpy', numpy.__version__)"
+
+      - name: Verify engine imports
+        working-directory: map-anim
+        run: |
+          python3 -c "
+          import sys; sys.path.insert(0, 'engine')
+          import engine_25d as E, foley_mixer as F
+          print('engine_25d:', [n for n in dir(E) if not n.startswith('_')][:8])
+          print('foley fns:', len([n for n in dir(F) if n.startswith('foley_')]))
+          "
+
+      - name: Render short
+        working-directory: map-anim
+        env:
+          DURATION: ${{ inputs.duration }}
+        run: python3 build_short.py
+
+      - name: Probe output
+        working-directory: map-anim
+        run: |
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,r_frame_rate,channels \
+            -of default=nw=1 out/historical_map_short.mp4
+          ls -lh out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-map-short
+          path: |
+            map-anim/out/historical_map_short.mp4
+            map-anim/out/poster.jpg
+            map-anim/out/render_meta.json
+          retention-days: 14
